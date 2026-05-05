@@ -1,0 +1,719 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  BookOpen, 
+  Download, 
+  Settings, 
+  FileText, 
+  Layers, 
+  BrainCircuit, 
+  Loader2,
+  CheckCircle2,
+  AlertCircle,
+  Plus,
+  Minus,
+  Image as ImageIcon,
+  Sparkles,
+  RefreshCw,
+  Upload,
+  School,
+  Check,
+  ChevronDown,
+  GraduationCap,
+  Calendar,
+  ImagePlus,
+  Trash2
+} from 'lucide-react';
+
+// External Library for DOCX generation via CDN
+const docxScript = "https://unpkg.com/docx@8.5.0/build/index.js";
+const saveAsScript = "https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js";
+
+const App = () => {
+  const [loading, setLoading] = useState(false);
+  const [generatingImages, setGeneratingImages] = useState({});
+  const [generatedQuestions, setGeneratedQuestions] = useState(null);
+  const [error, setError] = useState(null);
+  const [images, setImages] = useState({});
+  const [logos, setLogos] = useState({ school: null, tutwuri: null });
+
+  const [headerData, setHeaderData] = useState({
+    namaSekolah: 'SD NEGERI PINTAR 01',
+    alamatSekolah: 'Jl. Pendidikan No. 123, Kota Cerdas',
+    semester: 'I (Ganjil)',
+    tahunAjaran: '2024/2025'
+  });
+
+  const [formData, setFormData] = useState({
+    jenjang: 'SD',
+    kelas: '1',
+    mapel: '',
+    tp: '',
+    materi: '',
+    jumlahPG: 10,
+    visualPG: 2,
+    jumlahIsian: 5,
+    visualIsian: 1,
+    jumlahUraian: 5,
+    visualUraian: 1,
+  });
+
+  const [selectedSolo, setSelectedSolo] = useState(['Multistructural']);
+
+  const soloOptions = [
+    { id: 'Unistructural', label: 'Unistructural', desc: 'Fokus pada 1 aspek tunggal' },
+    { id: 'Multistructural', label: 'Multistructural', desc: 'Beberapa aspek terpisah' },
+    { id: 'Relational', label: 'Relational', desc: 'Menghubungkan antar aspek' },
+    { id: 'Extended Abstract', label: 'Extended Abstract', desc: 'Generalisasi konsep' }
+  ];
+
+  const classLevels = {
+    'SD': ['1', '2', '3', '4', '5', '6'],
+    'SMP': ['7', '8', '9'],
+    'SMA': ['10', '11', '12']
+  };
+
+  const apiKey = ""; 
+
+  useEffect(() => {
+    const s1 = document.createElement('script');
+    s1.src = docxScript;
+    document.head.appendChild(s1);
+    const s2 = document.createElement('script');
+    s2.src = saveAsScript;
+    document.head.appendChild(s2);
+  }, []);
+
+  const handleInputChange = (e) => {
+    const { name, value } = e.target;
+    if (headerData.hasOwnProperty(name)) {
+      setHeaderData(prev => ({ ...prev, [name]: value }));
+    } else {
+      setFormData(prev => {
+        const updated = { ...prev, [name]: value };
+        if (name === 'jenjang') {
+          updated.kelas = classLevels[value][0];
+        }
+        return updated;
+      });
+    }
+  };
+
+  const toggleSolo = (id) => {
+    setSelectedSolo(prev => 
+      prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id]
+    );
+  };
+
+  const adjustCount = (name, delta) => {
+    const maxLimit = name.includes('PG') ? 25 : 20;
+    setFormData(prev => {
+      let newVal = Math.max(0, Math.min(maxLimit, prev[name] + delta));
+      let updated = { ...prev, [name]: newVal };
+
+      if (name === 'jumlahPG' && updated.visualPG > newVal) updated.visualPG = newVal;
+      if (name === 'visualPG' && newVal > prev.jumlahPG) return prev;
+
+      if (name === 'jumlahIsian' && updated.visualIsian > newVal) updated.visualIsian = newVal;
+      if (name === 'visualIsian' && newVal > prev.jumlahIsian) return prev;
+
+      if (name === 'jumlahUraian' && updated.visualUraian > newVal) updated.visualUraian = newVal;
+      if (name === 'visualUraian' && newVal > prev.jumlahUraian) return prev;
+
+      return updated;
+    });
+  };
+
+  const handleLogoUpload = (e, type) => {
+    const file = e.target.files[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        setLogos(prev => ({ ...prev, [type]: event.target.result }));
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const generateQuestions = async () => {
+    if (!formData.mapel || !formData.materi) {
+      setError("Mohon isi Mata Pelajaran dan Materi.");
+      return;
+    }
+    if (selectedSolo.length === 0) {
+      setError("Pilih minimal satu level Taksonomi SOLO.");
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    setImages({});
+
+    const systemPrompt = `Anda adalah pakar pembuat soal profesional Indonesia. Buatlah soal dalam Bahasa Indonesia yang kreatif dan sesuai kurikulum.
+    Gunakan Taksonomi SOLO: ${selectedSolo.join(', ')}.
+    Kembalikan dalam format JSON: { 
+      "judul": "ASESMEN SUMATIF", 
+      "soal": [ 
+        { "id": "uuid", "tipe": "PG/Isian/Uraian", "teks": "...", "opsi": ["A", "B", "C", "D"], "kunci": "...", "isVisual": true/false, "visualPrompt": "deskripsi gambar edukatif detail dalam bahasa inggris untuk AI generator", "solo": "..." } 
+      ] 
+    }
+    Instruksi Khusus:
+    - Pilihan Ganda (PG): Total ${formData.jumlahPG}, dengan ${formData.visualPG} soal bergambar secara acak.
+    - Isian: Total ${formData.jumlahIsian}, dengan ${formData.visualIsian} soal bergambar secara acak.
+    - Uraian: Total ${formData.jumlahUraian}, dengan ${formData.visualUraian} soal bergambar secara acak.
+    
+    Konteks: Jenjang ${formData.jenjang} Kelas ${formData.kelas}, Mapel ${formData.mapel}, Materi ${formData.materi}.`;
+
+    try {
+      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: `Buat soal untuk materi ${formData.materi} Mata Pelajaran ${formData.mapel} Kelas ${formData.kelas}` }] }],
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          generationConfig: { responseMimeType: "application/json" }
+        })
+      });
+
+      const data = await response.json();
+      const result = JSON.parse(data.candidates[0].content.parts[0].text);
+      setGeneratedQuestions(result);
+    } catch (err) {
+      setError("Gagal menghasilkan soal. Coba kurangi jumlah soal atau periksa koneksi.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const generateSingleImage = async (questionId, prompt) => {
+    setGeneratingImages(prev => ({ ...prev, [questionId]: true }));
+    try {
+      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/imagen-4.0-generate-001:predict?key=${apiKey}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          instances: [{ prompt: `${prompt}, educational drawing, clear white background, high detail, no text` }],
+          parameters: { sampleCount: 1 }
+        })
+      });
+      const data = await response.json();
+      const b64 = data.predictions[0].bytesBase64Encoded;
+      setImages(prev => ({ ...prev, [questionId]: `data:image/png;base64,${b64}` }));
+    } catch (err) {
+      console.error("Image generation error", err);
+    } finally {
+      setGeneratingImages(prev => ({ ...prev, [questionId]: false }));
+    }
+  };
+
+  const toggleVisualForQuestion = (id) => {
+    setGeneratedQuestions(prev => ({
+      ...prev,
+      soal: prev.soal.map(q => q.id === id ? { ...q, isVisual: !q.isVisual } : q)
+    }));
+  };
+
+  const removeImage = (id) => {
+    setImages(prev => {
+      const newImages = { ...prev };
+      delete newImages[id];
+      return newImages;
+    });
+  };
+
+  const downloadAsWord = () => {
+    if (!generatedQuestions || !window.docx) return;
+    const { Document, Packer, Paragraph, TextRun, HeadingLevel, AlignmentType, ImageRun, Table, TableRow, TableCell, WidthType, BorderStyle } = window.docx;
+
+    const docContent = [];
+
+    const headerTable = new Table({
+      width: { size: 100, type: WidthType.PERCENTAGE },
+      borders: {
+        top: { style: BorderStyle.NONE },
+        bottom: { style: BorderStyle.DOUBLE, size: 3, color: "000000" },
+        left: { style: BorderStyle.NONE },
+        right: { style: BorderStyle.NONE },
+        insideHorizontal: { style: BorderStyle.NONE },
+        insideVertical: { style: BorderStyle.NONE },
+      },
+      rows: [
+        new TableRow({
+          children: [
+            new TableCell({
+              width: { size: 15, type: WidthType.PERCENTAGE },
+              children: logos.tutwuri ? [
+                new Paragraph({
+                  children: [new ImageRun({ data: Uint8Array.from(atob(logos.tutwuri.split(',')[1]), c => c.charCodeAt(0)), transformation: { width: 55, height: 55 } })],
+                  alignment: AlignmentType.CENTER
+                })
+              ] : [],
+            }),
+            new TableCell({
+              width: { size: 70, type: WidthType.PERCENTAGE },
+              children: [
+                new Paragraph({
+                  children: [new TextRun({ text: "PEMERINTAH DAERAH DINAS PENDIDIKAN", bold: true, size: 20 })],
+                  alignment: AlignmentType.CENTER
+                }),
+                new Paragraph({
+                  children: [new TextRun({ text: headerData.namaSekolah, bold: true, size: 26 })],
+                  alignment: AlignmentType.CENTER
+                }),
+                new Paragraph({
+                  children: [new TextRun({ text: headerData.alamatSekolah, size: 16, italic: true })],
+                  alignment: AlignmentType.CENTER
+                }),
+              ],
+            }),
+            new TableCell({
+              width: { size: 15, type: WidthType.PERCENTAGE },
+              children: logos.school ? [
+                new Paragraph({
+                  children: [new ImageRun({ data: Uint8Array.from(atob(logos.school.split(',')[1]), c => c.charCodeAt(0)), transformation: { width: 55, height: 55 } })],
+                  alignment: AlignmentType.CENTER
+                })
+              ] : [],
+            }),
+          ]
+        })
+      ]
+    });
+
+    docContent.push(headerTable);
+    docContent.push(new Paragraph({ text: "", spacing: { after: 200 } }));
+    
+    docContent.push(new Paragraph({
+      children: [new TextRun({ text: generatedQuestions.judul, bold: true, size: 24, underline: {} })],
+      alignment: AlignmentType.CENTER,
+      spacing: { after: 200 }
+    }));
+
+    docContent.push(new Paragraph({
+      children: [
+        new TextRun({ text: `Mata Pelajaran : ${formData.mapel}`, bold: true }),
+        new TextRun({ text: `\t\t\t\t\t\tKelas : ${formData.kelas} (${formData.jenjang})`, bold: true }),
+      ]
+    }));
+    docContent.push(new Paragraph({
+      children: [
+        new TextRun({ text: `Tahun Ajaran   : ${headerData.tahunAjaran}`, bold: true }),
+        new TextRun({ text: `\t\t\t\t\t\tSemester : ${headerData.semester}`, bold: true }),
+      ],
+      spacing: { after: 300 }
+    }));
+
+    generatedQuestions.soal.forEach((q, i) => {
+      docContent.push(new Paragraph({
+        children: [new TextRun({ text: `${i + 1}. ${q.teks}`, bold: false })],
+        spacing: { before: 150, after: 100 }
+      }));
+
+      if (q.isVisual && images[q.id]) {
+        const base64Data = images[q.id].split(',')[1];
+        docContent.push(new Paragraph({
+          children: [new ImageRun({ data: Uint8Array.from(atob(base64Data), c => c.charCodeAt(0)), transformation: { width: 300, height: 200 } })],
+          alignment: AlignmentType.CENTER,
+          spacing: { after: 100 }
+        }));
+      }
+
+      if (q.opsi) {
+        q.opsi.forEach((opt, idx) => {
+          docContent.push(new Paragraph({ text: `   ${String.fromCharCode(65 + idx)}. ${opt}`, spacing: { after: 50 } }));
+        });
+      }
+    });
+
+    const doc = new Document({ sections: [{ children: docContent }] });
+    Packer.toBlob(doc).then(blob => window.saveAs(blob, `Soal_Pintar_${formData.mapel}.docx`));
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-100 p-4 md:p-6 font-sans text-slate-900">
+      <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6">
+        
+        {/* SIDEBAR: Config */}
+        <div className="lg:col-span-4 space-y-4">
+          <div className="bg-white rounded-3xl p-6 shadow-sm border border-slate-200">
+            <div className="flex items-center gap-3 mb-8">
+              <div className="bg-blue-600 p-2.5 rounded-xl shadow-lg">
+                <BrainCircuit className="text-white w-6 h-6" />
+              </div>
+              <h1 className="text-xl font-black text-slate-800 tracking-tight leading-none">Generator Soal Pintar</h1>
+            </div>
+
+            {/* Logo Upload */}
+            <div className="grid grid-cols-2 gap-4 mb-8">
+              <div className="space-y-2">
+                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest text-center block">Tut Wuri (Kiri)</span>
+                <div 
+                  className={`h-24 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center cursor-pointer transition-all ${logos.tutwuri ? 'border-blue-500 bg-blue-50' : 'border-slate-200 hover:bg-slate-50'}`}
+                  onClick={() => document.getElementById('tutwuri-in').click()}
+                >
+                  {logos.tutwuri ? <img src={logos.tutwuri} className="h-16 object-contain" /> : <Upload className="w-5 h-5 text-slate-300" />}
+                  <input id="tutwuri-in" type="file" hidden onChange={(e) => handleLogoUpload(e, 'tutwuri')} />
+                </div>
+              </div>
+              <div className="space-y-2">
+                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest text-center block">Sekolah (Kanan)</span>
+                <div 
+                  className={`h-24 rounded-2xl border-2 border-dashed flex flex-col items-center justify-center cursor-pointer transition-all ${logos.school ? 'border-blue-500 bg-blue-50' : 'border-slate-200 hover:bg-slate-50'}`}
+                  onClick={() => document.getElementById('school-in').click()}
+                >
+                  {logos.school ? <img src={logos.school} className="h-16 object-contain" /> : <School className="w-5 h-5 text-slate-300" />}
+                  <input id="school-in" type="file" hidden onChange={(e) => handleLogoUpload(e, 'school')} />
+                </div>
+              </div>
+            </div>
+
+            {/* Identity Form */}
+            <div className="space-y-4 mb-8">
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">Nama Instansi</label>
+                <input name="namaSekolah" value={headerData.namaSekolah} onChange={handleInputChange} className="w-full bg-slate-50 border-0 rounded-xl px-4 py-2.5 text-sm font-bold focus:ring-2 focus:ring-blue-500 outline-none" />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter flex items-center gap-1">
+                    <Calendar className="w-3 h-3" /> Tahun Ajaran
+                  </label>
+                  <input 
+                    name="tahunAjaran" 
+                    value={headerData.tahunAjaran} 
+                    onChange={handleInputChange} 
+                    placeholder="2024/2025"
+                    className="w-full bg-slate-50 border-0 rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none" 
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">Semester</label>
+                  <div className="relative">
+                    <select 
+                      name="semester" 
+                      value={headerData.semester} 
+                      onChange={handleInputChange} 
+                      className="w-full bg-slate-50 border-0 rounded-xl px-4 py-2.5 text-sm appearance-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
+                    >
+                      <option value="I (Ganjil)">I (Ganjil)</option>
+                      <option value="II (Genap)">II (Genap)</option>
+                    </select>
+                    <ChevronDown className="absolute right-3 top-3 w-4 h-4 text-slate-400 pointer-events-none" />
+                  </div>
+                </div>
+              </div>
+              
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase">Jenjang</label>
+                  <div className="relative">
+                    <select name="jenjang" value={formData.jenjang} onChange={handleInputChange} className="w-full bg-slate-50 border-0 rounded-xl px-4 py-2.5 text-sm appearance-none focus:ring-2 focus:ring-blue-500 cursor-pointer">
+                      <option value="SD">SD</option><option value="SMP">SMP</option><option value="SMA">SMA</option>
+                    </select>
+                    <ChevronDown className="absolute right-3 top-3 w-4 h-4 text-slate-400 pointer-events-none" />
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase">Kelas</label>
+                  <div className="relative">
+                    <select name="kelas" value={formData.kelas} onChange={handleInputChange} className="w-full bg-slate-50 border-0 rounded-xl px-4 py-2.5 text-sm appearance-none focus:ring-2 focus:ring-blue-500 cursor-pointer">
+                      {classLevels[formData.jenjang].map(k => <option key={k} value={k}>Kelas {k}</option>)}
+                    </select>
+                    <ChevronDown className="absolute right-3 top-3 w-4 h-4 text-slate-400 pointer-events-none" />
+                  </div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase">Mapel</label>
+                  <input name="mapel" placeholder="Matematika" value={formData.mapel} onChange={handleInputChange} className="w-full bg-slate-50 border-0 rounded-xl px-4 py-2.5 text-sm outline-none" />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-400 uppercase">Materi</label>
+                  <input name="materi" placeholder="Ekosistem" value={formData.materi} onChange={handleInputChange} className="w-full bg-slate-50 border-0 rounded-xl px-4 py-2.5 text-sm outline-none" />
+                </div>
+              </div>
+            </div>
+
+            {/* SOLO Taxonomy */}
+            <div className="space-y-2 mb-8">
+              <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest border-b pb-1 mb-2">Taksonomi SOLO</h3>
+              <div className="grid grid-cols-1 gap-2">
+                {soloOptions.map(opt => (
+                  <label key={opt.id} className={`flex items-center justify-between p-3 rounded-xl border transition-all cursor-pointer ${selectedSolo.includes(opt.id) ? 'bg-blue-50 border-blue-200' : 'bg-white border-slate-100 hover:border-slate-200'}`}>
+                    <div className="flex flex-col">
+                      <span className={`text-[10px] font-bold ${selectedSolo.includes(opt.id) ? 'text-blue-700' : 'text-slate-700'}`}>{opt.label}</span>
+                      <span className="text-[8px] text-slate-400 leading-tight">{opt.desc}</span>
+                    </div>
+                    <div className={`w-4 h-4 rounded border-2 flex items-center justify-center ${selectedSolo.includes(opt.id) ? 'bg-blue-600 border-blue-600' : 'border-slate-200'}`}>
+                      {selectedSolo.includes(opt.id) && <Check className="w-2.5 h-2.5 text-white" />}
+                    </div>
+                    <input type="checkbox" checked={selectedSolo.includes(opt.id)} onChange={() => toggleSolo(opt.id)} className="hidden" />
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            {/* Overall Visual Settings */}
+            <div className="space-y-4 mb-8">
+              <h3 className="text-[10px] font-black text-slate-400 uppercase tracking-widest border-b pb-1 mb-2">Target Jumlah Visual</h3>
+              
+              <div className="grid grid-cols-1 gap-4">
+                {/* PG */}
+                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] font-black text-blue-700 uppercase block">Pil. Ganda</span>
+                    <span className="text-[9px] text-slate-400">Total: {formData.jumlahPG}</span>
+                  </div>
+                  <div className="flex items-center gap-3 bg-white p-1 rounded-xl border border-slate-200 shadow-sm">
+                    <button onClick={() => adjustCount('visualPG', -1)} className="p-1 hover:bg-slate-50 rounded-lg transition-colors"><Minus className="w-3 h-3 text-slate-400" /></button>
+                    <div className="flex flex-col items-center min-w-[30px]">
+                        <ImageIcon className="w-3 h-3 text-blue-500 mb-0.5" />
+                        <span className="font-black text-xs text-blue-600 leading-none">{formData.visualPG}</span>
+                    </div>
+                    <button onClick={() => adjustCount('visualPG', 1)} className="p-1 hover:bg-slate-50 rounded-lg transition-colors"><Plus className="w-3 h-3 text-slate-400" /></button>
+                  </div>
+                </div>
+
+                {/* Isian */}
+                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] font-black text-emerald-700 uppercase block">Isian</span>
+                    <span className="text-[9px] text-slate-400">Total: {formData.jumlahIsian}</span>
+                  </div>
+                  <div className="flex items-center gap-3 bg-white p-1 rounded-xl border border-slate-200 shadow-sm">
+                    <button onClick={() => adjustCount('visualIsian', -1)} className="p-1 hover:bg-slate-50 rounded-lg transition-colors"><Minus className="w-3 h-3 text-slate-400" /></button>
+                    <div className="flex flex-col items-center min-w-[30px]">
+                        <ImageIcon className="w-3 h-3 text-emerald-500 mb-0.5" />
+                        <span className="font-black text-xs text-emerald-600 leading-none">{formData.visualIsian}</span>
+                    </div>
+                    <button onClick={() => adjustCount('visualIsian', 1)} className="p-1 hover:bg-slate-50 rounded-lg transition-colors"><Plus className="w-3 h-3 text-slate-400" /></button>
+                  </div>
+                </div>
+
+                {/* Uraian */}
+                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-100 flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] font-black text-orange-700 uppercase block">Uraian</span>
+                    <span className="text-[9px] text-slate-400">Total: {formData.jumlahUraian}</span>
+                  </div>
+                  <div className="flex items-center gap-3 bg-white p-1 rounded-xl border border-slate-200 shadow-sm">
+                    <button onClick={() => adjustCount('visualUraian', -1)} className="p-1 hover:bg-slate-50 rounded-lg transition-colors"><Minus className="w-3 h-3 text-slate-400" /></button>
+                    <div className="flex flex-col items-center min-w-[30px]">
+                        <ImageIcon className="w-3 h-3 text-orange-500 mb-0.5" />
+                        <span className="font-black text-xs text-orange-600 leading-none">{formData.visualUraian}</span>
+                    </div>
+                    <button onClick={() => adjustCount('visualUraian', 1)} className="p-1 hover:bg-slate-50 rounded-lg transition-colors"><Plus className="w-3 h-3 text-slate-400" /></button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Action Buttons */}
+            <div className="space-y-3">
+                <div className="grid grid-cols-3 gap-2">
+                    <div className="bg-slate-50 p-2 rounded-xl border border-slate-100 text-center">
+                        <span className="text-[8px] font-bold text-slate-400 uppercase">Total PG</span>
+                        <div className="flex items-center justify-between mt-1">
+                            <button onClick={() => adjustCount('jumlahPG', -1)}><Minus className="w-2.5 h-2.5" /></button>
+                            <span className="text-xs font-black">{formData.jumlahPG}</span>
+                            <button onClick={() => adjustCount('jumlahPG', 1)}><Plus className="w-2.5 h-2.5" /></button>
+                        </div>
+                    </div>
+                    <div className="bg-slate-50 p-2 rounded-xl border border-slate-100 text-center">
+                        <span className="text-[8px] font-bold text-slate-400 uppercase">Total Isi</span>
+                        <div className="flex items-center justify-between mt-1">
+                            <button onClick={() => adjustCount('jumlahIsian', -1)}><Minus className="w-2.5 h-2.5" /></button>
+                            <span className="text-xs font-black">{formData.jumlahIsian}</span>
+                            <button onClick={() => adjustCount('jumlahIsian', 1)}><Plus className="w-2.5 h-2.5" /></button>
+                        </div>
+                    </div>
+                    <div className="bg-slate-50 p-2 rounded-xl border border-slate-100 text-center">
+                        <span className="text-[8px] font-bold text-slate-400 uppercase">Total Ur</span>
+                        <div className="flex items-center justify-between mt-1">
+                            <button onClick={() => adjustCount('jumlahUraian', -1)}><Minus className="w-2.5 h-2.5" /></button>
+                            <span className="text-xs font-black">{formData.jumlahUraian}</span>
+                            <button onClick={() => adjustCount('jumlahUraian', 1)}><Plus className="w-2.5 h-2.5" /></button>
+                        </div>
+                    </div>
+                </div>
+
+                <button
+                onClick={generateQuestions}
+                disabled={loading}
+                className="w-full py-4 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-300 text-white font-bold rounded-2xl shadow-xl shadow-blue-100 transition-all flex items-center justify-center gap-2"
+                >
+                {loading ? <Loader2 className="animate-spin w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
+                <span>Generate Soal Pintar</span>
+                </button>
+            </div>
+
+            {error && <p className="text-red-500 text-[10px] mt-3 font-bold text-center">{error}</p>}
+          </div>
+        </div>
+
+        {/* MAIN PANEL: Preview */}
+        <div className="lg:col-span-8">
+          <div className="bg-white rounded-3xl shadow-sm border border-slate-200 flex flex-col min-h-[950px] overflow-hidden">
+            <div className="p-4 bg-slate-50 border-b flex justify-between items-center">
+              <span className="text-xs font-black text-slate-500 uppercase tracking-widest flex items-center gap-2">
+                <FileText className="w-4 h-4 text-slate-400" /> Lembar Kerja Guru Profesional
+              </span>
+              {generatedQuestions && (
+                <button onClick={downloadAsWord} className="bg-emerald-600 text-white px-5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 hover:bg-emerald-700 transition-all shadow-lg shadow-emerald-100">
+                  <Download className="w-4 h-4" /> Download DOCX
+                </button>
+              )}
+            </div>
+
+            <div className="flex-1 p-8 md:p-16 overflow-y-auto bg-white">
+              {!generatedQuestions ? (
+                <div className="h-full flex flex-col items-center justify-center text-center opacity-20">
+                  <GraduationCap className="w-32 h-32 mb-4" />
+                  <h2 className="text-2xl font-black italic">Generator Soal Pintar</h2>
+                  <p className="text-sm">Siap untuk membuat lembar soal berkualitas tinggi?</p>
+                </div>
+              ) : (
+                <div className="max-w-2xl mx-auto">
+                  {/* Formal Header UI */}
+                  <div className="border-b-4 border-double border-black pb-4 mb-8 flex items-center justify-between">
+                    <div className="w-20 flex justify-center">
+                      {logos.tutwuri ? <img src={logos.tutwuri} className="max-h-16 object-contain" /> : <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center text-[8px] text-slate-400">Tut Wuri</div>}
+                    </div>
+                    <div className="flex-1 text-center px-4">
+                      <h4 className="text-[10px] font-bold uppercase tracking-tight leading-none">Pemerintah Daerah Dinas Pendidikan</h4>
+                      <h2 className="text-xl font-black uppercase leading-tight mt-1">{headerData.namaSekolah}</h2>
+                      <p className="text-[10px] italic text-slate-500 mt-1">{headerData.alamatSekolah}</p>
+                    </div>
+                    <div className="w-20 flex justify-center">
+                      {logos.school ? <img src={logos.school} className="max-h-16 object-contain" /> : <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center text-[8px] text-slate-400">Logo Sekolah</div>}
+                    </div>
+                  </div>
+
+                  {/* Identity Row */}
+                  <div className="mb-10 text-center">
+                    <h3 className="font-black underline underline-offset-8 text-lg mb-6 uppercase tracking-wider">{generatedQuestions.judul}</h3>
+                    <div className="grid grid-cols-2 gap-4 text-left text-[11px] bg-slate-50 p-4 rounded-2xl border border-slate-100">
+                      <div className="flex justify-between border-b border-slate-200 pb-1"><span>Mata Pelajaran:</span><span className="font-bold">{formData.mapel}</span></div>
+                      <div className="flex justify-between border-b border-slate-200 pb-1"><span>Kelas / Jenjang:</span><span className="font-bold">{formData.kelas} / {formData.jenjang}</span></div>
+                      <div className="flex justify-between border-b border-slate-200 pb-1"><span>Semester:</span><span className="font-bold">{headerData.semester}</span></div>
+                      <div className="flex justify-between border-b border-slate-200 pb-1"><span>Tahun Ajaran:</span><span className="font-bold">{headerData.tahunAjaran}</span></div>
+                    </div>
+                  </div>
+
+                  {/* Render Questions */}
+                  <div className="space-y-12 text-[14px]">
+                    {generatedQuestions.soal.map((q, idx) => (
+                      <div key={q.id} className="relative group p-4 -mx-4 rounded-3xl hover:bg-slate-50 transition-colors border border-transparent hover:border-slate-100">
+                        <div className="flex gap-4">
+                          <span className="font-black text-blue-600 shrink-0">{idx + 1}.</span>
+                          <div className="flex-1 space-y-4">
+                            <div className="flex justify-between items-start">
+                                <p className="leading-relaxed font-medium text-slate-800 flex-1">{q.teks}</p>
+                                {/* Manual Visual Toggle for Each Question */}
+                                <button 
+                                    onClick={() => toggleVisualForQuestion(q.id)}
+                                    className={`ml-4 p-2 rounded-xl transition-all shadow-sm flex items-center gap-1 ${q.isVisual ? 'bg-blue-600 text-white' : 'bg-white text-slate-400 border border-slate-200 hover:border-blue-500'}`}
+                                    title="Klik untuk aktifkan/nonaktifkan gambar pada soal ini"
+                                >
+                                    <ImagePlus className="w-4 h-4" />
+                                    <span className="text-[10px] font-bold">{q.isVisual ? 'Gambar ON' : 'Aktifkan Gambar'}</span>
+                                </button>
+                            </div>
+                            
+                            {q.isVisual && (
+                              <div className="bg-white rounded-2xl border-2 border-dashed border-slate-200 p-6 flex flex-col items-center justify-center min-h-[220px] shadow-inner relative">
+                                {images[q.id] ? (
+                                  <div className="space-y-3 text-center w-full">
+                                    <img src={images[q.id]} className="max-h-72 rounded-xl shadow-lg border-4 border-white mx-auto object-contain" />
+                                    <div className="flex justify-center gap-3">
+                                        <button onClick={() => generateSingleImage(q.id, q.visualPrompt)} className="text-[10px] text-blue-600 font-bold flex items-center gap-1 bg-blue-50 px-3 py-1.5 rounded-full hover:bg-blue-100 transition-colors">
+                                            <RefreshCw className="w-3 h-3" /> Regenerate
+                                        </button>
+                                        <button onClick={() => removeImage(q.id)} className="text-[10px] text-red-500 font-bold flex items-center gap-1 bg-red-50 px-3 py-1.5 rounded-full hover:bg-red-100 transition-colors">
+                                            <Trash2 className="w-3 h-3" /> Hapus Gambar
+                                        </button>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <div className="text-center py-4">
+                                    {generatingImages[q.id] ? (
+                                      <div className="flex flex-col items-center gap-2">
+                                        <Loader2 className="w-8 h-8 animate-spin text-blue-500" />
+                                        <span className="text-[10px] font-bold text-blue-400 animate-pulse">AI sedang melukis ilustrasi khusus...</span>
+                                      </div>
+                                    ) : (
+                                      <div className="space-y-4">
+                                        <div className="bg-blue-50 p-4 rounded-full mx-auto w-fit">
+                                            <ImageIcon className="w-10 h-10 text-blue-300" />
+                                        </div>
+                                        <button onClick={() => generateSingleImage(q.id, q.visualPrompt)} className="bg-blue-600 text-white px-6 py-2.5 rounded-xl text-[10px] font-bold flex items-center gap-2 shadow-md hover:scale-105 transition-transform active:scale-95">
+                                          <Sparkles className="w-4 h-4" /> Buat Gambar Otomatis
+                                        </button>
+                                        <p className="text-[9px] text-slate-400 italic">Ilustrasi: {q.visualPrompt}</p>
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+
+                            {q.tipe === 'PG' && q.opsi && (
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pl-2">
+                                {q.opsi.map((opt, i) => (
+                                  <div key={i} className="flex gap-3 items-center group/opt">
+                                    <span className="w-7 h-7 flex items-center justify-center rounded-lg bg-slate-100 text-[10px] font-black uppercase group-hover/opt:bg-blue-600 group-hover/opt:text-white transition-colors">
+                                      {String.fromCharCode(65 + i)}
+                                    </span>
+                                    <span className="text-slate-600 group-hover/opt:text-slate-900 transition-colors">{opt}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+
+                            {q.tipe !== 'PG' && (
+                              <div className="space-y-3 pt-2 pl-2">
+                                <div className="h-px bg-slate-100 w-full"></div>
+                                <div className="h-px bg-slate-100 w-full"></div>
+                                {q.tipe === 'Uraian' && <div className="h-px bg-slate-100 w-full"></div>}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        {/* SOLO Indicator */}
+                        <div className="absolute -left-16 top-6 opacity-0 group-hover:opacity-100 transition-opacity">
+                          <span className="text-[8px] font-black bg-indigo-100 text-indigo-600 px-2 py-1 rounded-md uppercase whitespace-nowrap shadow-sm border border-indigo-200">
+                            {q.solo || selectedSolo[0]}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+
+                    {/* Footer / Answer Key */}
+                    <div className="mt-24 pt-12 border-t-2 border-slate-200">
+                      <h4 className="font-black text-xs uppercase mb-8 flex items-center gap-2">
+                        <CheckCircle2 className="w-5 h-5 text-emerald-500" /> Kunci Jawaban Resmi
+                      </h4>
+                      <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-4 text-[11px]">
+                        {generatedQuestions.soal.map((q, i) => (
+                          <div key={i} className="flex gap-2 bg-slate-50 p-3 rounded-xl border border-slate-100 hover:border-emerald-200 transition-colors">
+                            <span className="font-black text-slate-300">{i + 1}.</span>
+                            <span className="font-bold text-slate-800">{q.kunci}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  );
+};
+
+export default App;
